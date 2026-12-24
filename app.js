@@ -9,6 +9,29 @@ const sqlite3 = require('sqlite3')
 const jwt = require('jsonwebtoken')
 const bcrypt = require('bcrypt')
 
+const formatDate = date => {
+  if (typeof date !== 'string') return null
+
+  const parts = date.split('-')
+  if (parts.length !== 3) return null
+
+  const year = Number(parts[0])
+  const month = Number(parts[1])
+  const day = Number(parts[2])
+
+  const newDate = new Date(year, month - 1, day)
+
+  if (
+    newDate.getFullYear() !== year ||
+    newDate.getMonth() !== month - 1 ||
+    newDate.getDate() !== day
+  ) {
+    return null
+  }
+
+  return format(newDate, 'yyyy-MM-dd')
+}
+
 let db
 
 const initializeDatabaseConnection = async () => {
@@ -21,8 +44,6 @@ const initializeDatabaseConnection = async () => {
     console.log(`Database Connection falied : ${err}`)
   }
 }
-
-initializeDatabaseConnection()
 
 app.get('/todos/', async (request, response) => {
   const {
@@ -52,22 +73,29 @@ app.get('/todos/:todoId', async (request, response) => {
 
 app.get('/agenda/', async (request, response) => {
   const {date} = request.query
-  const newDate = format(new Date(date), 'yyyy-MM-dd')
-  console.log(newDate)
+  const newDate = formatDate(date)
+
+  if (!newDate) {
+    return response.status(400).send('Invalid Due Date')
+  }
   let dbQuery = `
   SELECT id,todo,category,priority,status,due_date as dueDate FROM TODO
   WHERE dueDate = '${newDate}';
   `
-  console.log(dbQuery)
   const todoEvents = await db.all(dbQuery)
   response.send(todoEvents)
 })
 
 app.post('/todos/', async (reqeust, response) => {
   const {id, todo, category, priority, status, dueDate} = reqeust.body
+  const formattedDate = formatDate(dueDate)
+
+  if (!formattedDate) {
+    return response.status(400).send('Invalid Due Date')
+  }
   let dbQuery = `
   INSERT INTO todo(id, todo,category,priority,status,due_date)
-  values ('${id}','${todo}','${category}','${priority}',"${status}",'${dueDate}');
+  values ('${id}','${todo}','${category}','${priority}',"${status}",'${formattedDate}');
   `
   const addTodo = await db.run(dbQuery)
   response.send('Todo Successfully Added')
@@ -87,6 +115,11 @@ app.put('/todos/:todoId', async (reqeust, response) => {
     status = `${oldTodo.status}`,
     dueDate = `${oldTodo.due_date}`,
   } = reqeust.body
+  const formattedDate = formatDate(dueDate)
+
+  if (!formattedDate) {
+    return response.status(400).send('Invalid Due Date')
+  }
   if (oldTodo.todo !== todo) {
     responseMsg = `Todo Updated`
   }
@@ -94,11 +127,11 @@ app.put('/todos/:todoId', async (reqeust, response) => {
     responseMsg = `Status Updated`
   }
   if (oldTodo.category !== `${category}`) responseMsg = `Category Updated`
-  if (oldTodo.due_date !== `${dueDate}`) responseMsg = `Due Date Updated`
+  if (oldTodo.due_date !== `${formattedDate}`) responseMsg = `Due Date Updated`
 
   let dbQuery = `
   UPDATE  todo set todo = '${todo}',category = '${category}',
-  priority = '${priority}',status = '${status}',due_date = '${dueDate}'
+  priority = '${priority}',status = '${status}',due_date = '${formattedDate}'
   WHERE id = ${todoId};
   `
   const addTodo = await db.run(dbQuery)
@@ -116,6 +149,11 @@ app.delete('/todos/:todoId/', async (request, response) => {
   response.send('Todo Deleted')
 })
 
-app.listen(3000)
+const dbReady = initializeDatabaseConnection()
+
+app.use(async (request, response, next) => {
+  await dbReady
+  next()
+})
 
 module.exports = app
